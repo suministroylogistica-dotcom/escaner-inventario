@@ -9,6 +9,12 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <script src="https://unpkg.com/html5-qrcode"></script>
 
+  <!-- Dependencias Select2 -->
+  <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet" />
+  <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+
   <style>
     body { background: #f8f9fa; font-family: 'Segoe UI', sans-serif; }
     .header-netpay { background: linear-gradient(135deg, #022a2b 0%, #044d4e 100%); color: #fff; padding: 1rem 0; text-align: center; margin-bottom: 1rem; box-shadow: 0 4px 6px rgba(0,0,0,.1); }
@@ -17,6 +23,7 @@
     .btn-camera-custom { background: linear-gradient(135deg, #044d4e 0%, #022a2b 100%); color: white; font-weight: 600; padding: 12px; border-radius: 8px; width: 100%; border: none; font-size: 1rem; }
     .btn-camera-custom:hover { opacity: 0.95; color: white; }
     #reader { width: 100%; border-radius: 10px; overflow: hidden; background: #000; display: none; }
+    .select2-container--bootstrap-5 .select2-selection { min-height: 38px; }
 
     .checklist-box { background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 8px; padding: 12px 15px; margin-bottom: 16px; }
     .check-item { display: flex; align-items: center; gap: 10px; font-size: 0.9rem; color: #6c757d; margin-bottom: 6px; transition: all 0.2s; }
@@ -38,11 +45,12 @@
   <div class="container" style="max-width: 600px;">
     <div class="card-scanner">
 
-      <!-- Buscador nativo en Vanilla JS (sin jQuery ni Select2) -->
+      <!-- Buscador Select2 -->
       <div class="mb-3">
-        <label for="warehouseInput" class="form-label text-muted fw-bold d-block text-center">Warehouse / Almacén</label>
-        <input list="warehousesList" id="warehouseInput" class="form-control" placeholder="Cargando almacenes..." disabled autocomplete="off">
-        <datalist id="warehousesList"></datalist>
+        <label for="warehouse" class="form-label text-muted fw-bold d-block text-center">Warehouse / Almacén</label>
+        <select id="warehouse" class="form-select" required disabled>
+          <option value="">Cargando almacenes...</option>
+        </select>
       </div>
 
       <!-- Checklist interactivo -->
@@ -68,52 +76,52 @@
       <small id="statusScanner" class="text-muted mt-2 d-block text-center">
         Al detectar el código SN, la foto se tomará y enviará automáticamente.
       </small>
-
+<div class="text-center mt-3 pt-2 border-top">
+        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="recargarPagina()">
+          <i class="fas fa-sync-alt me-1"></i> Actualizar página / Reiniciar escáner
+        </button>
+      </div>
       <canvas id="hiddenCanvas" style="display:none;"></canvas>
     </div>
   </div>
 
   <script>
-    // PEGA AQUÍ LA URL /exec DE TU APPS SCRIPT DE PRUEBA
+    // PEGA AQUÍ LA URL /exec DE TU APPS SCRIPT
     const API_URL = 'https://script.google.com/macros/s/AKfycbzws80VqvY1lJB2Wm_R2bWiPBrZad7OUY9eB6zEq9vxV_iLDjPA5JC661ohy6OfoBMbyQ/exec';
 
-    let almacenesValidos = [];
     let html5QrCode = null;
     let camaraActiva = false;
     let isProcessing = false;
     let linternaActiva = false;
     let ultimaAlertaImei = 0;
 
-    // 1. Cargar catálogo desde Apps Script vía fetch()
+    // 1. Cargar catálogo desde Apps Script e inicializar Select2
     window.addEventListener('DOMContentLoaded', async () => {
       try {
         const resp = await fetch(`${API_URL}?action=init`);
         const datos = await resp.json();
 
         document.getElementById('subtituloPeriodo').innerText = datos.periodo || '';
-        almacenesValidos = datos.almacenes || [];
 
-        const datalist = document.getElementById('warehousesList');
-        datalist.innerHTML = almacenesValidos.map(wh => `<option value="${wh}">`).join('');
+        const select = document.getElementById('warehouse');
+        select.innerHTML = '<option value="">Selecciona tu Warehouse...</option>';
+        (datos.almacenes || []).forEach(wh => {
+          select.innerHTML += `<option value="${wh}">${wh}</option>`;
+        });
+        select.disabled = false;
 
-        const inputWh = document.getElementById('warehouseInput');
-        inputWh.placeholder = 'Escribe o selecciona tu Warehouse...';
-        inputWh.disabled = false;
-
-        inputWh.addEventListener('input', () => {
-          const val = inputWh.value.trim().toUpperCase();
-          const esValido = almacenesValidos.includes(val);
-          actualizarPaso(1, esValido ? 'done' : 'pending', esValido ? `1. Warehouse: ${val}` : '1. Seleccionar tu Warehouse');
+        $('#warehouse').select2({
+          theme: 'bootstrap-5',
+          placeholder: 'Escribe para buscar...',
+          width: '100%'
+        }).on('change', function() {
+          const val = $(this).val();
+          actualizarPaso(1, val ? 'done' : 'pending', val ? `1. Warehouse: ${val}` : '1. Seleccionar tu Warehouse');
         });
       } catch (err) {
         mostrarAlerta('❌ No se pudo cargar el catálogo de almacenes.', 'danger');
       }
     });
-
-    function obtenerWarehouseValido() {
-      const val = document.getElementById('warehouseInput').value.trim().toUpperCase();
-      return almacenesValidos.includes(val) ? val : '';
-    }
 
     function actualizarPaso(num, estado, texto) {
       const el = document.getElementById(`step-${num}`);
@@ -134,8 +142,9 @@
     }
 
     function toggleCamara() {
-      if (!camaraActiva && !obtenerWarehouseValido()) {
-        mostrarAlerta('⚠️ Primero selecciona un Warehouse válido de la lista.', 'warning');
+      const warehouse = document.getElementById('warehouse').value;
+      if (!camaraActiva && !warehouse) {
+        mostrarAlerta('⚠️ Primero selecciona tu Warehouse arriba.', 'warning');
         return;
       }
       camaraActiva ? detenerCamara() : iniciarCamara();
@@ -216,7 +225,7 @@
       if (isProcessing) return;
 
       const snLimpio = decodedText.trim().toUpperCase();
-      const warehouse = obtenerWarehouseValido();
+      const warehouse = document.getElementById('warehouse').value;
 
       if (/^\d{15}$/.test(snLimpio)) {
         const ahora = Date.now();
@@ -262,7 +271,6 @@
 
     async function enviarAServidor(payload) {
       try {
-        // Se usa text/plain para evitar bloqueos CORS con Google Apps Script
         const resp = await fetch(API_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -271,7 +279,7 @@
         const res = await resp.json();
 
         mostrarAlerta(res.message, res.success ? 'success' : 'danger');
-        actualizarPaso(4, res.success ? 'done' : 'error', res.success ? '4. ¡Terminal auditada!' : '4. Revisar alerta');
+        actualizarPaso(4, res.success ? 'done' : 'error', res.success ? '4. ¡Terminal reportada!' : '4. Revisar alerta');
       } catch (err) {
         mostrarAlerta('❌ Error de red al guardar.', 'danger');
         actualizarPaso(4, 'error', '4. Error de conexión');
@@ -293,6 +301,15 @@
       div.innerHTML = mensaje;
       container.appendChild(div);
       setTimeout(() => div.remove(), 4000);
+    }
+    function recargarPagina() {
+      if (html5QrCode && camaraActiva) {
+        html5QrCode.stop()
+          .catch(() => {})
+          .finally(() => window.location.reload());
+      } else {
+        window.location.reload();
+      }
     }
   </script>
 </body>
