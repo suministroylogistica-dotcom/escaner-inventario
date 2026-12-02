@@ -2,21 +2,21 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>SyL | Escáner Inventario</title>
 
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-  <script src="https://unpkg.com/html5-qrcode"></script>
-
-  <!-- Dependencias Select2 -->
   <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
   <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet" />
-  <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+
+  <!-- Scripts con defer para no bloquear la pantalla en iPhone -->
+  <script src="https://code.jquery.com/jquery-3.6.0.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
 
   <style>
-    body { background: #f8f9fa; font-family: 'Segoe UI', sans-serif; }
+    body { background: #f8f9fa; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
     .header-netpay { background: linear-gradient(135deg, #022a2b 0%, #044d4e 100%); color: #fff; padding: 1rem 0; text-align: center; margin-bottom: 1rem; box-shadow: 0 4px 6px rgba(0,0,0,.1); }
     .card-scanner { border: none; box-shadow: 0 4px 12px rgba(0,0,0,0.1); border-radius: 12px; padding: 20px; background: white; margin-bottom: 20px; }
     #toast-container { position: fixed; top: 15px; right: 15px; left: 15px; z-index: 1050; max-width: 570px; margin: 0 auto; pointer-events: none; }
@@ -25,6 +25,11 @@
     #reader { width: 100%; border-radius: 10px; overflow: hidden; background: #000; display: none; }
     .select2-container--bootstrap-5 .select2-selection { min-height: 38px; }
 
+    /* Botón de respaldo (Foto nativa) */
+    .file-upload-wrapper { position: relative; overflow: hidden; display: inline-block; width: 100%; }
+    .file-upload-wrapper input[type=file] { font-size: 100px; position: absolute; left: 0; top: 0; opacity: 0; height: 100%; width: 100%; cursor: pointer; }
+
+    /* Checklist */
     .checklist-box { background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 8px; padding: 12px 15px; margin-bottom: 16px; }
     .check-item { display: flex; align-items: center; gap: 10px; font-size: 0.9rem; color: #6c757d; margin-bottom: 6px; transition: all 0.2s; }
     .check-item:last-child { margin-bottom: 0; }
@@ -45,7 +50,7 @@
   <div class="container" style="max-width: 600px;">
     <div class="card-scanner">
 
-      <!-- Buscador Select2 -->
+      <!-- Selección de Warehouse -->
       <div class="mb-3">
         <label for="warehouse" class="form-label text-muted fw-bold d-block text-center">Warehouse / Almacén</label>
         <select id="warehouse" class="form-select" required disabled>
@@ -61,10 +66,10 @@
         <div class="check-item" id="step-4"><i class="far fa-circle"></i> <span>4. Validar y guardar en inventario</span></div>
       </div>
 
-      <!-- Botones de cámara y linterna -->
+      <!-- Botón principal: Escáner en vivo + Linterna -->
       <div class="d-flex gap-2 mb-3">
         <button id="btnToggleCamara" class="btn-camera-custom shadow-sm" onclick="toggleCamara()">
-          <i class="fas fa-video me-2"></i> Activar Escáner
+          <i class="fas fa-video me-2"></i> Activar Escáner en Vivo
         </button>
         <button id="btnLinterna" class="btn btn-outline-warning fw-bold px-3" style="display:none;" onclick="toggleLinterna()">
           <i class="fas fa-bolt"></i>
@@ -76,11 +81,27 @@
       <small id="statusScanner" class="text-muted mt-2 d-block text-center">
         Al detectar el código SN, la foto se tomará y enviará automáticamente.
       </small>
-<div class="text-center mt-3 pt-2 border-top">
+
+      <!-- BOTÓN DE RESPALDO: Fotografía nativa (infalible en cualquier iPhone) -->
+      <div class="mt-3 pt-3 border-top text-center">
+        <small class="text-muted d-block mb-2">¿Problemas con el escáner en vivo?</small>
+        <div class="file-upload-wrapper">
+          <button type="button" class="btn btn-outline-primary w-100 fw-semibold" id="btnFotoRespaldo">
+            <i class="fas fa-camera me-2"></i> Tomar Fotografía (Respaldo)
+          </button>
+          <input type="file" id="fotoCamaraNativa" accept="image/*" capture="environment">
+        </div>
+      </div>
+
+      <!-- Botón de reinicio -->
+      <div class="text-center mt-3 pt-2 border-top">
         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="recargarPagina()">
           <i class="fas fa-sync-alt me-1"></i> Actualizar página / Reiniciar escáner
         </button>
       </div>
+
+      <!-- Contenedores ocultos -->
+      <div id="hiddenReader" style="display:none;"></div>
       <canvas id="hiddenCanvas" style="display:none;"></canvas>
     </div>
   </div>
@@ -90,15 +111,20 @@
     const API_URL = 'https://script.google.com/macros/s/AKfycbzws80VqvY1lJB2Wm_R2bWiPBrZad7OUY9eB6zEq9vxV_iLDjPA5JC661ohy6OfoBMbyQ/exec';
 
     let html5QrCode = null;
+    let fileQrScanner = null;
     let camaraActiva = false;
     let isProcessing = false;
     let linternaActiva = false;
     let ultimaAlertaImei = 0;
 
-    // 1. Cargar catálogo desde Apps Script e inicializar Select2
+    // 1. Carga inicial compatible con iOS Safari
     window.addEventListener('DOMContentLoaded', async () => {
       try {
-        const resp = await fetch(`${API_URL}?action=init`);
+        const resp = await fetch(`${API_URL}?action=init`, {
+          method: 'GET',
+          redirect: 'follow',
+          credentials: 'omit'
+        });
         const datos = await resp.json();
 
         document.getElementById('subtituloPeriodo').innerText = datos.periodo || '';
@@ -110,16 +136,23 @@
         });
         select.disabled = false;
 
-        $('#warehouse').select2({
-          theme: 'bootstrap-5',
-          placeholder: 'Escribe para buscar...',
-          width: '100%'
-        }).on('change', function() {
-          const val = $(this).val();
-          actualizarPaso(1, val ? 'done' : 'pending', val ? `1. Warehouse: ${val}` : '1. Seleccionar tu Warehouse');
-        });
+        if (window.jQuery && $.fn.select2) {
+          $('#warehouse').select2({
+            theme: 'bootstrap-5',
+            placeholder: 'Escribe para buscar...',
+            width: '100%'
+          }).on('change', function() {
+            const val = $(this).val();
+            actualizarPaso(1, val ? 'done' : 'pending', val ? `1. Warehouse: ${val}` : '1. Seleccionar tu Warehouse');
+          });
+        } else {
+          select.addEventListener('change', () => {
+            const val = select.value;
+            actualizarPaso(1, val ? 'done' : 'pending', val ? `1. Warehouse: ${val}` : '1. Seleccionar tu Warehouse');
+          });
+        }
       } catch (err) {
-        mostrarAlerta('❌ No se pudo cargar el catálogo de almacenes.', 'danger');
+        mostrarAlerta('❌ No se pudo cargar el catálogo. Toca "Actualizar página".', 'danger');
       }
     });
 
@@ -141,6 +174,7 @@
       actualizarPaso(4, 'pending', '4. Validar y guardar en inventario');
     }
 
+    // 2. ESCÁNER EN VIVO
     function toggleCamara() {
       const warehouse = document.getElementById('warehouse').value;
       if (!camaraActiva && !warehouse) {
@@ -151,6 +185,11 @@
     }
 
     async function iniciarCamara() {
+      if (typeof Html5Qrcode === 'undefined') {
+        mostrarAlerta('⏳ Cargando librería de escaneo, intenta en 2 segundos...', 'info');
+        return;
+      }
+
       const readerDiv = document.getElementById('reader');
       const btn = document.getElementById('btnToggleCamara');
       readerDiv.style.display = 'block';
@@ -176,7 +215,7 @@
         reiniciarPasosEscaneo();
         verificarSoporteLinterna();
       } catch (err) {
-        mostrarAlerta(`❌ No se pudo abrir la cámara: ${err}`, 'danger');
+        mostrarAlerta('⚠️ No se pudo abrir el video en vivo. Usa el botón "Tomar Fotografía (Respaldo)" de abajo.', 'warning');
         readerDiv.style.display = 'none';
       }
     }
@@ -189,7 +228,7 @@
           document.getElementById('reader').style.display = 'none';
           document.getElementById('btnLinterna').style.display = 'none';
           const btn = document.getElementById('btnToggleCamara');
-          btn.innerHTML = '<i class="fas fa-video me-2"></i> Activar Escáner';
+          btn.innerHTML = '<i class="fas fa-video me-2"></i> Activar Escáner en Vivo';
           btn.style.background = 'linear-gradient(135deg, #044d4e 0%, #022a2b 100%)';
           reiniciarPasosEscaneo();
         });
@@ -248,7 +287,7 @@
       actualizarPaso(3, 'done', '3. Evidencia comprimida');
       actualizarPaso(4, 'active', '4. Guardando en Google Sheets y Drive...');
 
-      enviarAServidor({ warehouse, sn: snLimpio, fotoBase64: base64Photo });
+      enviarAServidor({ warehouse, sn: snLimpio, fotoBase64: base64Photo }, true);
     }
 
     function capturarYComprimirDesdeVideo() {
@@ -269,10 +308,93 @@
       return canvas.toDataURL('image/jpeg', 0.6).split(',')[1];
     }
 
-    async function enviarAServidor(payload) {
+    // 3. MODO RESPALDO: FOTOGRAFÍA NATIVA
+    document.getElementById('fotoCamaraNativa').addEventListener('change', function(e) {
+      if (e.target.files.length === 0 || isProcessing) return;
+
+      const warehouse = document.getElementById('warehouse').value;
+      if (!warehouse) {
+        mostrarAlerta('⚠️ Primero selecciona tu Warehouse arriba.', 'warning');
+        e.target.value = '';
+        return;
+      }
+
+      if (camaraActiva) detenerCamara();
+      isProcessing = true;
+
+      const file = e.target.files[0];
+      const btnRespaldo = document.getElementById('btnFotoRespaldo');
+      btnRespaldo.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> Analizando foto...';
+      actualizarPaso(2, 'active', '2. Leyendo código de la foto...');
+
+      if (!fileQrScanner) {
+        fileQrScanner = new Html5Qrcode("hiddenReader", {
+          formatsToSupport: [
+            Html5QrcodeSupportedFormats.CODE_128,
+            Html5QrcodeSupportedFormats.CODE_39
+          ]
+        });
+      }
+
+      const reader = new FileReader();
+      reader.onload = function(event) {
+        const img = new Image();
+        img.onload = function() {
+          const canvas = document.getElementById('hiddenCanvas');
+          const MAX_WIDTH = 1000;
+          const scaleSize = img.width > MAX_WIDTH ? (MAX_WIDTH / img.width) : 1;
+          canvas.width = img.width * scaleSize;
+          canvas.height = img.height * scaleSize;
+
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+          canvas.toBlob(function(blob) {
+            const cleanFile = new File([blob], "scan.jpg", { type: "image/jpeg" });
+
+            fileQrScanner.scanFile(cleanFile, true)
+              .then(decodedText => {
+                const snLimpio = decodedText.trim().toUpperCase();
+                if (/^\d{15}$/.test(snLimpio)) {
+                  mostrarAlerta('⚠️ Escaneaste el IMEI. Vuelve a tomar la foto enfocando el SN.', 'danger');
+                  resetFotoRespaldo(e.target);
+                  return;
+                }
+
+                actualizarPaso(2, 'done', `2. SN detectado: ${snLimpio}`);
+                actualizarPaso(3, 'done', '3. Evidencia comprimida');
+                actualizarPaso(4, 'active', '4. Guardando en Google Sheets y Drive...');
+
+                const base64Photo = canvas.toDataURL('image/jpeg', 0.6).split(',')[1];
+                enviarAServidor({ warehouse, sn: snLimpio, fotoBase64: base64Photo }, false, e.target);
+              })
+              .catch(() => {
+                mostrarAlerta('❌ No se detectó el código de barras. Intenta más cerca y con buena luz.', 'warning');
+                actualizarPaso(2, 'error', '2. Código no detectado');
+                resetFotoRespaldo(e.target);
+              });
+          }, 'image/jpeg', 0.9);
+        };
+        img.src = event.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    function resetFotoRespaldo(inputElement) {
+      isProcessing = false;
+      if (inputElement) inputElement.value = '';
+      document.getElementById('btnFotoRespaldo').innerHTML = '<i class="fas fa-camera me-2"></i> Tomar Fotografía (Respaldo)';
+    }
+
+    // 4. ENVÍO AL SERVIDOR (compatible con iOS)
+    async function enviarAServidor(payload, desdeVideo, inputElement) {
       try {
         const resp = await fetch(API_URL, {
           method: 'POST',
+          redirect: 'follow',
+          credentials: 'omit',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify(payload)
         });
@@ -284,13 +406,17 @@
         mostrarAlerta('❌ Error de red al guardar.', 'danger');
         actualizarPaso(4, 'error', '4. Error de conexión');
       } finally {
-        setTimeout(() => {
-          isProcessing = false;
-          if (camaraActiva && html5QrCode) {
-            reiniciarPasosEscaneo();
-            html5QrCode.resume();
-          }
-        }, 1800);
+        if (desdeVideo) {
+          setTimeout(() => {
+            isProcessing = false;
+            if (camaraActiva && html5QrCode) {
+              reiniciarPasosEscaneo();
+              html5QrCode.resume();
+            }
+          }, 1800);
+        } else {
+          resetFotoRespaldo(inputElement);
+        }
       }
     }
 
@@ -302,11 +428,10 @@
       container.appendChild(div);
       setTimeout(() => div.remove(), 4000);
     }
+
     function recargarPagina() {
       if (html5QrCode && camaraActiva) {
-        html5QrCode.stop()
-          .catch(() => {})
-          .finally(() => window.location.reload());
+        html5QrCode.stop().catch(() => {}).finally(() => window.location.reload());
       } else {
         window.location.reload();
       }
