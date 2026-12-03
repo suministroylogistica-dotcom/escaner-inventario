@@ -2,18 +2,13 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SyL | Escáner Inventario</title>
 
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
   <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet" />
-
-  <!-- Scripts con defer para no bloquear la pantalla en iPhone -->
-  <script src="https://code.jquery.com/jquery-3.6.0.min.js" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
 
   <style>
     body { background: #f8f9fa; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
@@ -79,12 +74,12 @@
       <!-- Visor en vivo -->
       <div id="reader"></div>
       <small id="statusScanner" class="text-muted mt-2 d-block text-center">
-        Al detectar el código SN, la foto se tomará y enviará automáticamente.
+        Mantén el celular a 15-20 cm dejando margen blanco a los lados del código SN.
       </small>
 
-      <!-- BOTÓN DE RESPALDO: Fotografía nativa (infalible en cualquier iPhone) -->
+      <!-- BOTÓN DE RESPALDO: Fotografía nativa -->
       <div class="mt-3 pt-3 border-top text-center">
-        <small class="text-muted d-block mb-2">¿Problemas con el escáner en vivo?</small>
+        <small class="text-muted d-block mb-2">¿No enfoca el escáner en vivo?</small>
         <div class="file-upload-wrapper">
           <button type="button" class="btn btn-outline-primary w-100 fw-semibold" id="btnFotoRespaldo">
             <i class="fas fa-camera me-2"></i> Tomar Fotografía (Respaldo)
@@ -106,8 +101,12 @@
     </div>
   </div>
 
+  <!-- Scripts al final del body: no bloquean el dibujado en iOS ni en Android -->
+  <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
   <script>
-    // PEGA AQUÍ LA URL /exec DE TU APPS SCRIPT
     const API_URL = 'https://script.google.com/macros/s/AKfycbzws80VqvY1lJB2Wm_R2bWiPBrZad7OUY9eB6zEq9vxV_iLDjPA5JC661ohy6OfoBMbyQ/exec';
 
     let html5QrCode = null;
@@ -117,13 +116,12 @@
     let linternaActiva = false;
     let ultimaAlertaImei = 0;
 
-    // 1. Carga inicial compatible con iOS Safari
-    window.addEventListener('DOMContentLoaded', async () => {
+    // 1. Carga inicial compatible con Android y iOS
+    window.addEventListener('load', async () => {
       try {
         const resp = await fetch(`${API_URL}?action=init`, {
           method: 'GET',
-          redirect: 'follow',
-          credentials: 'omit'
+          redirect: 'follow'
         });
         const datos = await resp.json();
 
@@ -174,7 +172,7 @@
       actualizarPaso(4, 'pending', '4. Validar y guardar en inventario');
     }
 
-    // 2. ESCÁNER EN VIVO
+    // 2. ESCÁNER EN VIVO OPTIMIZADO PARA IPHONE 14/15, HUAWEI Y ANDROID
     function toggleCamara() {
       const warehouse = document.getElementById('warehouse').value;
       if (!camaraActiva && !warehouse) {
@@ -198,15 +196,39 @@
         html5QrCode = new Html5Qrcode("reader", {
           formatsToSupport: [
             Html5QrcodeSupportedFormats.CODE_128,
-            Html5QrcodeSupportedFormats.CODE_39
-          ]
+            Html5QrcodeSupportedFormats.CODE_39,
+            Html5QrcodeSupportedFormats.CODE_93,
+            Html5QrcodeSupportedFormats.ITF,
+            Html5QrcodeSupportedFormats.CODABAR,
+            Html5QrcodeSupportedFormats.EAN_13,
+            Html5QrcodeSupportedFormats.QR_CODE
+          ],
+          experimentalFeatures: {
+            useBarCodeDetectorIfSupported: true
+          }
         });
       }
+
+      // Recuadro dinámico (85% ancho) + video HD para no perder nitidez ni márgenes blancos
+      const config = {
+        fps: 12,
+        qrbox: function(viewfinderWidth, viewfinderHeight) {
+          return {
+            width: Math.floor(viewfinderWidth * 0.85),
+            height: Math.floor(viewfinderHeight * 0.35)
+          };
+        },
+        videoConstraints: {
+          facingMode: "environment",
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        }
+      };
 
       try {
         await html5QrCode.start(
           { facingMode: "environment" },
-          { fps: 10, qrbox: { width: 280, height: 110 }, aspectRatio: 1.333334 },
+          config,
           onScanSuccess
         );
         camaraActiva = true;
@@ -331,7 +353,12 @@
         fileQrScanner = new Html5Qrcode("hiddenReader", {
           formatsToSupport: [
             Html5QrcodeSupportedFormats.CODE_128,
-            Html5QrcodeSupportedFormats.CODE_39
+            Html5QrcodeSupportedFormats.CODE_39,
+            Html5QrcodeSupportedFormats.CODE_93,
+            Html5QrcodeSupportedFormats.ITF,
+            Html5QrcodeSupportedFormats.CODABAR,
+            Html5QrcodeSupportedFormats.EAN_13,
+            Html5QrcodeSupportedFormats.QR_CODE
           ]
         });
       }
@@ -388,13 +415,12 @@
       document.getElementById('btnFotoRespaldo').innerHTML = '<i class="fas fa-camera me-2"></i> Tomar Fotografía (Respaldo)';
     }
 
-    // 4. ENVÍO AL SERVIDOR (compatible con iOS)
+    // 4. ENVÍO AL SERVIDOR
     async function enviarAServidor(payload, desdeVideo, inputElement) {
       try {
         const resp = await fetch(API_URL, {
           method: 'POST',
           redirect: 'follow',
-          credentials: 'omit',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify(payload)
         });
